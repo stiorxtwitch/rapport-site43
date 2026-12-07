@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Département Médical — Site 43</title>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:15px system-ui,sans-serif;background:#10161b;color:#e6e9eb;padding:16px}
+main{max-width:900px;margin:auto}
+header{border-bottom:3px solid #e5b343;padding:8px 0 14px;margin-bottom:16px}
+h1{font-size:1.3em;color:#e5b343}
+fieldset{border:1px solid #33424d;border-radius:8px;padding:14px;margin-bottom:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;min-width:0}
+legend{color:#e5b343;font-weight:700;padding:0 6px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85em;color:#aebbc4;min-width:0}
+input,select,textarea{width:100%;font:inherit;background:#1b242c;color:#fff;border:1px solid #3d4f5c;border-radius:5px;padding:7px}
+.large{grid-column:1/-1}
+button{font:700 1em system-ui;padding:12px 20px;border:0;border-radius:6px;background:#e5b343;color:#10161b;cursor:pointer;margin:0 8px 8px 0}
+button.sec{background:#33424d;color:#fff}
+</style>
+</head>
+<body>
+<main>
+<header><h1>DÉPARTEMENT MÉDICAL — SITE 43</h1><p>Fondation SCP · Dossier patient</p></header>
+<div id="form"></div>
+<button onclick="pdf()">Générer le PDF</button><button class="sec" onclick="vider()">Nouvelle fiche</button>
+</main>
+<script>
+const ON='|Oui|Non';
+// [libellé, type] : texte par défaut, "date", "time", "area", ou liste d'options séparées par |
+const SECTIONS={
+'IDENTIFICATION':[['Nom'],['Prénom'],['Date de naissance','date'],['Sexe','|Homme|Femme|Autre'],['Matricule'],['Affectation','|Personnel de recherche|Sécurité|Classe-D|FIM|Administration|Civil'],['N° Incident'],['SCP impliqué']],
+'ADMISSION':[['Date','date'],['Heure','time'],['Mode d’arrivée','|Spontanée|Via équipe|Brancard|Escorte de sécurité'],['Agent référent']],
+'PERSONNEL SOIGNANT':[['Médecin responsable'],['Infirmier'],['Autres intervenants']],
+'BILAN INITIAL':[['Conscience',ON],['Respiration',ON],['Circulation',ON],['Hémorragie','|Non|Interne|Externe|Extériorisée'],['Urgence','|U1|U2|U3|Impliqué'],['Fréquence respiratoire','|> 25/min|10 à 24/min|< 10/min|Arrêt'],['Glasgow : yeux (1-4)','|1|2|3|4'],['Glasgow : verbal (1-5)','|1|2|3|4|5'],['Glasgow : moteur (1-6)','|1|2|3|4|5|6'],['Pupilles','|Normales|Myosis|Mydriase|Anisocorie G|Anisocorie D'],['Lésions (zone et type)','area']],
+'SOINS ET OBSERVATIONS':[['Soins prodigués','area'],['Matériel utilisé','area'],['Exposition anormale / décontamination','area'],['Remarques','area']],
+'ÉVOLUTION (une ligne par contrôle)':[['Heure ; SpO2 ; Glycémie ; TA ; Pouls ; Traitement','area']],
+'SORTIE':[['Orientation','|Retour au poste|Infirmerie|Quarantaine|Évacuation|Refus de soins|Décès'],['Heure de sortie','time'],['Amnésiques','|Non|Classe A|Classe B|Classe C']]
+};
+const form=document.getElementById('form');
+Object.entries(SECTIONS).forEach(([titre,champs],s)=>{
+  form.insertAdjacentHTML('beforeend',`<fieldset><legend>${titre}</legend>${champs.map(([nom,type='text'],i)=>{
+    const id=`c${s}_${i}`;
+    const champ=type==='area'?`<textarea id="${id}" rows="3"></textarea>`
+      :type.includes('|')?`<select id="${id}">${type.split('|').map(o=>`<option>${o.replace(/</g,'&lt;')}</option>`).join('')}</select>`
+      :`<input id="${id}" type="${type}">`;
+    return `<label class="${type==='area'?'large':''}">${nom}${champ}</label>`;
+  }).join('')}</fieldset>`);
+});
+
+// Les polices PDF de base n'affichent pas les emojis ni certains symboles
+const net=v=>v.replace(/₂/g,'2').replace(/[’‘]/g,"'").replace(/[^\x20-\x7E\xA0-\xFF\nœŒ€–—…]/g,'').trim();
+const val=(s,i)=>{const v=net(document.getElementById(`c${s}_${i}`).value);return /^\d{4}-\d\d-\d\d$/.test(v)?v.split('-').reverse().join('/'):v;};
+
+function pdf(){
+  if(!val(0,0)&&!val(0,1)){alert('Indiquez au moins le nom ou le prénom.');return;}
+  if(!window.jspdf){alert('Bibliothèque PDF non chargée : vérifiez la connexion internet.');return;}
+  const doc=new jspdf.jsPDF({unit:'mm',format:'a4'});
+  let y=32;
+  Object.entries(SECTIONS).forEach(([titre,champs],s)=>{
+    let head,body;
+    if(titre.startsWith('ÉVOLUTION')){
+      body=val(s,0).split('\n').filter(l=>l.trim()).map(l=>{const c=l.split(';').map(x=>x.trim());return [...c.slice(0,5),c.slice(5).join('; ')];}).map(r=>Array.from({length:6},(_,i)=>r[i]||'—'));
+      if(!body.length)return;
+      head=['Heure','SpO2','Glycémie','TA','Pouls','Traitement'];titre='ÉVOLUTION';
+    }else body=champs.map(([nom],i)=>[net(nom),val(s,i)||'—']);
+    if(titre==='BILAN INITIAL'){
+      const g=[6,7,8].map(i=>Number(val(s,i)));
+      if(g.every(Boolean))body.push(['Score de Glasgow',`${g[0]+g[1]+g[2]} / 15`]);
+    }
+    if(y>250){doc.addPage();y=32;}
+    doc.autoTable({
+      startY:y,theme:'grid',margin:{top:32,bottom:18,left:12,right:12},rowPageBreak:'avoid',
+      head:[[{content:titre,colSpan:head?6:2,styles:{fillColor:[39,51,61],textColor:[229,179,67]}}],...(head?[head]:[])],
+      body,styles:{fontSize:9,cellPadding:2,overflow:'linebreak'},headStyles:{fillColor:[90,104,114],textColor:255},
+      columnStyles:head?{5:{cellWidth:70}}:{0:{cellWidth:55,fontStyle:'bold',fillColor:[242,244,245]}}
+    });
+    y=doc.lastAutoTable.finalY+5;
+  });
+  if(y>262){doc.addPage();y=32;}
+  doc.setFontSize(9);doc.text('Signature du médecin responsable :',12,y+6);doc.line(75,y+7,150,y+7);
+
+  const total=doc.getNumberOfPages();
+  for(let p=1;p<=total;p++){
+    doc.setPage(p);
+    doc.setFillColor(39,51,61);doc.rect(0,0,210,25,'F');
+    doc.setFont('helvetica','bold');doc.setFontSize(15);doc.setTextColor(229,179,67);doc.text('DÉPARTEMENT MÉDICAL — SITE 43',12,12);
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(255);doc.text('Fondation SCP · Dossier patient',12,19);doc.text('CONFIDENTIEL',198,19,{align:'right'});
+    doc.setFontSize(8);doc.setTextColor(110);doc.text('Sécuriser. Contenir. Protéger. — Document fictif',12,290);doc.text(`Page ${p} / ${total}`,198,290,{align:'right'});
+  }
+  doc.save(`Site43_${val(0,0)}_${val(0,1)}`.replace(/[^\wÀ-ÿ-]+/g,'_')+'.pdf');
+}
+function vider(){
+  if(confirm('Effacer la fiche en cours ?'))form.querySelectorAll('input,select,textarea').forEach(e=>e.value='');
+}
+</script>
+</body>
+</html>
